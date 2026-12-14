@@ -75,6 +75,7 @@ const discoverByLocation = async (
     account_type: targetType,
     id: { [Op.ne]: viewerId },
   };
+  // Never surface the viewer, even if account_type were mis-set.
   if (country) where.country = country;
   if (city) where.city = city;
 

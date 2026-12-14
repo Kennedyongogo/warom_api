@@ -39,6 +39,9 @@ exports.listConversations = asyncHandler(async (req, res) => {
 exports.openConversation = asyncHandler(async (req, res) => {
   const otherId = req.body.user_id;
   if (!otherId) return fail(res, "user_id is required");
+  if (String(otherId) === String(req.userId)) {
+    return fail(res, "You cannot chat with yourself", 400);
+  }
   const other = await User.findByPk(otherId);
   if (!other || other.status !== "active") return fail(res, "User not found", 404);
   const side = checkCrossSide(req.accountType, other.account_type);
