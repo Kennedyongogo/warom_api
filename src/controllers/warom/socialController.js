@@ -2,6 +2,7 @@ const { Op } = require("sequelize");
 const { Follow, Block, Swipe, Match, User } = require("../../models");
 const { orderedPair, publicProfile } = require("../../utils/warom/profile");
 const { checkCrossSide } = require("../../utils/warom/accountSides");
+const vipPerksService = require("../../services/warom/vipPerksService");
 const notificationService = require("../../services/warom/notificationService");
 const { ok, fail, asyncHandler } = require("../../utils/warom/response");
 
@@ -56,6 +57,11 @@ exports.swipe = asyncHandler(async (req, res) => {
   if (!target || target.status !== "active") return fail(res, "User not found", 404);
   const side = checkCrossSide(req.accountType, target.account_type);
   if (!side.ok) return fail(res, side.message, 403);
+
+  if (action === "like") {
+    const likeGate = await vipPerksService.assertCanLike(req.user);
+    if (!likeGate.ok) return fail(res, likeGate.message, 402);
+  }
 
   let swipe = await Swipe.findOne({
     where: { swiper_id: req.userId, target_id },

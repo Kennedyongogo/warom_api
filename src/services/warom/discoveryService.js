@@ -61,11 +61,13 @@ const homeFeed = async (viewerId, { limit = 40, viewerAccountType } = {}) => {
 
 const discoverByLocation = async (
   viewerId,
-  { country, city, limit = 40, viewerAccountType } = {}
+  { country, city, gender, limit = 40, viewerAccountType, viewerIsVip = false } = {}
 ) => {
   const viewer = viewerAccountType
-    ? { account_type: viewerAccountType }
-    : await User.findByPk(viewerId, { attributes: ["account_type"] });
+    ? { account_type: viewerAccountType, is_vip: viewerIsVip }
+    : await User.findByPk(viewerId, {
+        attributes: ["account_type", "is_vip", "vip_expires_at"],
+      });
   const targetType = oppositeAccountType(viewer?.account_type || "user");
 
   const where = {
@@ -75,6 +77,17 @@ const discoverByLocation = async (
   };
   if (country) where.country = country;
   if (city) where.city = city;
+
+  // Exclusive filters (gender) are VIP-only.
+  if (gender) {
+    const { isVipActive } = require("./vipPerksService");
+    if (!isVipActive(viewer)) {
+      const err = new Error("Gender filter is a VIP exclusive perk");
+      err.status = 402;
+      throw err;
+    }
+    where.gender = gender;
+  }
 
   const users = await User.findAll({
     where,

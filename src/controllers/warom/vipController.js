@@ -1,5 +1,6 @@
 const { VipPlan, Subscription, sequelize } = require("../../models");
 const ledgerService = require("../../services/warom/ledgerService");
+const vipPerksService = require("../../services/warom/vipPerksService");
 const { ok, fail, asyncHandler } = require("../../utils/warom/response");
 
 exports.plans = asyncHandler(async (_req, res) => {
@@ -30,19 +31,19 @@ exports.me = asyncHandler(async (req, res) => {
     await req.user.update({ is_vip: false });
   }
 
+  const perks = vipPerksService.perksFor(req.user);
+  let likes_used_today = 0;
+  if (!perks.unlimited_likes) {
+    likes_used_today = await vipPerksService.countLikesToday(req.userId);
+  }
+
   return ok(res, {
     is_vip: isVip,
     vip_expires_at: req.user.vip_expires_at,
     subscription: active,
-    perks: isVip
-      ? {
-          higher_visibility: true,
-          unlimited_likes: true,
-          exclusive_filters: true,
-          priority_matching: true,
-          vip_badge: true,
-        }
-      : null,
+    perks: isVip ? perks : null,
+    likes_used_today,
+    daily_like_limit: perks.daily_like_limit,
   });
 });
 
