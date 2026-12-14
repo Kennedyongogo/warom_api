@@ -64,6 +64,13 @@ const sendGift = async ({ sender, receiverId, giftId, conversationId = null }) =
     const receiver = await User.findByPk(receiverId, { transaction });
     if (!receiver || receiver.status !== "active") throw new Error("Receiver not found");
 
+    // Gifts are a User → Chatter monetization flow only.
+    if (sender.account_type !== "user" || receiver.account_type !== "chatter") {
+      throw new Error(
+        "Gifts can only be sent from Users to Chatters"
+      );
+    }
+
     const config =
       (await EarningsConfig.findOne({
         where: { transaction_type: "gift", is_active: true },

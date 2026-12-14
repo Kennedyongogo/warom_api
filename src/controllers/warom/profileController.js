@@ -44,6 +44,13 @@ exports.getById = asyncHandler(async (req, res) => {
   const user = await User.findByPk(req.params.id);
   if (!user || user.status !== "active") return fail(res, "User not found", 404);
 
+  // Marketplace profiles: only self or the opposite account side.
+  if (req.userId && req.userId !== user.id) {
+    const { checkCrossSide } = require("../../utils/warom/accountSides");
+    const side = checkCrossSide(req.accountType, user.account_type);
+    if (!side.ok) return fail(res, side.message, 403);
+  }
+
   if (user.profile_visibility === "private" && req.userId !== user.id) {
     return fail(res, "This profile is private", 403);
   }

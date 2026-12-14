@@ -4,6 +4,7 @@ const notificationService = require("../../services/warom/notificationService");
 const monetizationService = require("../../services/warom/monetizationService");
 const { emitToUser } = require("../../realtime/socket");
 const { publicProfile } = require("../../utils/warom/profile");
+const { checkCrossSide } = require("../../utils/warom/accountSides");
 const { ok, fail, asyncHandler } = require("../../utils/warom/response");
 
 exports.start = asyncHandler(async (req, res) => {
@@ -16,6 +17,8 @@ exports.start = asyncHandler(async (req, res) => {
   if (!callee || callee.status !== "active") {
     return fail(res, "Callee not found", 404);
   }
+  const side = checkCrossSide(req.accountType, callee.account_type);
+  if (!side.ok) return fail(res, side.message, 403);
 
   let charge = null;
   if (req.accountType === "user" && callee.account_type === "chatter") {

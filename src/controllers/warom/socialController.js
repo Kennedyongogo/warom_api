@@ -1,12 +1,17 @@
 const { Op } = require("sequelize");
 const { Follow, Block, Swipe, Match, User } = require("../../models");
 const { orderedPair, publicProfile } = require("../../utils/warom/profile");
+const { checkCrossSide } = require("../../utils/warom/accountSides");
 const notificationService = require("../../services/warom/notificationService");
 const { ok, fail, asyncHandler } = require("../../utils/warom/response");
 
 exports.follow = asyncHandler(async (req, res) => {
   const followingId = req.params.userId;
   if (followingId === req.userId) return fail(res, "Cannot follow yourself");
+  const target = await User.findByPk(followingId);
+  if (!target || target.status !== "active") return fail(res, "User not found", 404);
+  const side = checkCrossSide(req.accountType, target.account_type);
+  if (!side.ok) return fail(res, side.message, 403);
   const [row] = await Follow.findOrCreate({
     where: { follower_id: req.userId, following_id: followingId },
   });
@@ -47,6 +52,10 @@ exports.swipe = asyncHandler(async (req, res) => {
     return fail(res, "target_id and action (like|pass) are required");
   }
   if (target_id === req.userId) return fail(res, "Invalid target");
+  const target = await User.findByPk(target_id);
+  if (!target || target.status !== "active") return fail(res, "User not found", 404);
+  const side = checkCrossSide(req.accountType, target.account_type);
+  if (!side.ok) return fail(res, side.message, 403);
 
   let swipe = await Swipe.findOne({
     where: { swiper_id: req.userId, target_id },

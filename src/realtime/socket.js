@@ -1,7 +1,7 @@
 const { Server } = require("socket.io");
 const jwt = require("jsonwebtoken");
 const config = require("../config/config");
-const { User, Conversation, Message } = require("../models");
+const { User, Conversation, Message, LiveStream } = require("../models");
 const presenceService = require("../services/warom/presenceService");
 const notificationService = require("../services/warom/notificationService");
 
@@ -145,6 +145,61 @@ const attachRealtime = (httpServer) => {
         call_id,
         signal,
       });
+    });
+
+    // Live stream room + WebRTC signalling (host <-> viewers mesh)
+    socket.on("live:join", async ({ stream_id, role }) => {
+      if (!stream_id) return;
+      const stream = await LiveStream.findByPk(stream_id);
+      if (!stream || stream.status !== "live") return;
+      socket.join(`live:${stream_id}`);
+      socket.to(`live:${stream_id}`).emit("live:peer", {
+        stream_id,
+        user_id: socket.userId,
+        role: role || "viewer",
+        action: "joined",
+      });
+      if (role !== "host" && stream.host_id !== socket.userId) {
+        emitToUser(stream.host_id, "live:peer", {
+          stream_id,
+          user_id: socket.userId,
+          role: "viewer",
+          action: "joined",
+        });
+      }
+    });
+
+    socket.on("live:leave", ({ stream_id }) => {
+      if (!stream_id) return;
+      socket.leave(`live:${stream_id}`);
+      socket.to(`live:${stream_id}`).emit("live:peer", {
+        stream_id,
+        user_id: socket.userId,
+        action: "left",
+      });
+    });
+
+    socket.on("live:signal", ({ stream_id, to_user_id, signal }) => {
+      if (!stream_id || !to_user_id || !signal) return;
+      emitToUser(to_user_id, "live:signal", {
+        from_user_id: socket.userId,
+        stream_id,
+        signal,
+      });
+    });
+
+    socket.on("live:chat", ({ stream_id, body }) => {
+      if (!stream_id || !body) return;
+      const text = String(body).trim().slice(0, 280);
+      if (!text) return;
+      const packed = {
+        stream_id,
+        user_id: socket.userId,
+        username: socket.user?.username || "viewer",
+        body: text,
+        at: new Date().toISOString(),
+      };
+      io.to(`live:${stream_id}`).emit("live:chat", packed);
     });
 
     socket.on("disconnect", async () => {

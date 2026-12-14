@@ -87,6 +87,14 @@ exports.end = asyncHandler(async (req, res) => {
 exports.join = asyncHandler(async (req, res) => {
   const row = await LiveStream.findByPk(req.params.id);
   if (!row || row.status !== "live") return fail(res, "Stream not live", 404);
+  // Live audiences are Users watching Chatters (host may re-open their own stream).
+  if (row.host_id !== req.userId && req.accountType !== "user") {
+    return fail(
+      res,
+      "Only Users can watch chatter live streams",
+      403
+    );
+  }
   await row.increment("viewer_count");
   await row.reload();
   emitToUser(row.host_id, "live:viewer", {

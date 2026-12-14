@@ -78,6 +78,9 @@ exports.unlock = asyncHandler(async (req, res) => {
   if (!owner || owner.status !== "active") {
     return fail(res, "Owner unavailable", 404);
   }
+  if (req.accountType !== "user" || owner.account_type !== "chatter") {
+    return fail(res, "Only Users can unlock Chatters' locked photos", 403);
+  }
 
   try {
     const result = await monetizationService.chargeAndCreditChatter({

@@ -1,6 +1,7 @@
 const { Op } = require("sequelize");
 const { Conversation, Message, User } = require("../../models");
 const { orderedPair } = require("../../utils/warom/profile");
+const { checkCrossSide } = require("../../utils/warom/accountSides");
 const notificationService = require("../../services/warom/notificationService");
 const monetizationService = require("../../services/warom/monetizationService");
 const { emitToUser, getIo } = require("../../realtime/socket");
@@ -16,12 +17,32 @@ exports.listConversations = asyncHandler(async (req, res) => {
     },
     order: [["last_message_at", "DESC"]],
   });
-  return ok(res, rows);
+
+  // Hide legacy same-side threads (Users ↔ Chatters only).
+  const otherIds = rows.map((c) =>
+    c.participant_a_id === req.userId ? c.participant_b_id : c.participant_a_id
+  );
+  const others = await User.findAll({
+    where: { id: otherIds },
+    attributes: ["id", "account_type"],
+  });
+  const typeById = Object.fromEntries(others.map((u) => [u.id, u.account_type]));
+  const filtered = rows.filter((c) => {
+    const otherId =
+      c.participant_a_id === req.userId ? c.participant_b_id : c.participant_a_id;
+    const otherType = typeById[otherId];
+    return checkCrossSide(req.accountType, otherType).ok;
+  });
+  return ok(res, filtered);
 });
 
 exports.openConversation = asyncHandler(async (req, res) => {
   const otherId = req.body.user_id;
   if (!otherId) return fail(res, "user_id is required");
+  const other = await User.findByPk(otherId);
+  if (!other || other.status !== "active") return fail(res, "User not found", 404);
+  const side = checkCrossSide(req.accountType, other.account_type);
+  if (!side.ok) return fail(res, side.message, 403);
   const [a, b] = orderedPair(req.userId, otherId);
   const [conversation] = await Conversation.findOrCreate({
     where: { participant_a_id: a, participant_b_id: b },
@@ -68,11 +89,14 @@ exports.sendMessage = asyncHandler(async (req, res) => {
   } = req.body;
 
   const peer = await monetizationService.resolvePeer(conversation, req.userId);
+  if (!peer) return fail(res, "Conversation peer not found", 404);
+  const side = checkCrossSide(req.accountType, peer.account_type);
+  if (!side.ok) return fail(res, side.message, 403);
+
   let charge = null;
 
   // Users pay when messaging a chatter (or when an explicit coin_cost is provided).
   const shouldCharge =
-    peer &&
     peer.account_type === "chatter" &&
     req.accountType === "user" &&
     ["text", "voice", "photo", "video", "sticker", "gif"].includes(message_type);

@@ -1,8 +1,19 @@
 const { Op } = require("sequelize");
 const { User, Swipe, Block } = require("../../models");
 const { publicProfile } = require("../../utils/warom/profile");
+const { oppositeAccountType } = require("../../utils/warom/accountSides");
 
-const homeFeed = async (viewerId, { limit = 40 } = {}) => {
+/**
+ * Home / Discover only show the opposite side of the marketplace:
+ * - Users see Chatters
+ * - Chatters see Users
+ */
+const homeFeed = async (viewerId, { limit = 40, viewerAccountType } = {}) => {
+  const viewer = viewerAccountType
+    ? { account_type: viewerAccountType }
+    : await User.findByPk(viewerId, { attributes: ["account_type"] });
+  const targetType = oppositeAccountType(viewer?.account_type || "user");
+
   const blocked = await Block.findAll({
     where: {
       [Op.or]: [{ blocker_id: viewerId }, { blocked_id: viewerId }],
@@ -18,6 +29,7 @@ const homeFeed = async (viewerId, { limit = 40 } = {}) => {
   const users = await User.findAll({
     where: {
       status: "active",
+      account_type: targetType,
       id: { [Op.notIn]: [...exclude] },
     },
     order: [
@@ -38,11 +50,29 @@ const homeFeed = async (viewerId, { limit = 40 } = {}) => {
     if (u.is_vip || u.is_verified) trending.push(profile);
   }
 
-  return { online, offline, trending };
+  return {
+    online,
+    offline,
+    trending,
+    side: targetType,
+    viewer_account_type: viewer?.account_type || null,
+  };
 };
 
-const discoverByLocation = async (viewerId, { country, city, limit = 40 } = {}) => {
-  const where = { status: "active", id: { [Op.ne]: viewerId } };
+const discoverByLocation = async (
+  viewerId,
+  { country, city, limit = 40, viewerAccountType } = {}
+) => {
+  const viewer = viewerAccountType
+    ? { account_type: viewerAccountType }
+    : await User.findByPk(viewerId, { attributes: ["account_type"] });
+  const targetType = oppositeAccountType(viewer?.account_type || "user");
+
+  const where = {
+    status: "active",
+    account_type: targetType,
+    id: { [Op.ne]: viewerId },
+  };
   if (country) where.country = country;
   if (city) where.city = city;
 
